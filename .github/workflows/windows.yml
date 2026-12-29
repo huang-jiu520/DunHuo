@@ -1,0 +1,65 @@
+name: Windows build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt
+      - name: Test and package
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=python -c "import features; print(features.VERSION)"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {throw 'Wrong release tag'}
+          python -m unittest -v
+          if ($LASTEXITCODE) {throw 'Tests failed'}
+          python -m PyInstaller --noconfirm --distpath dist/v3.2 蹲货助手.spec
+          if ($LASTEXITCODE) {throw 'Build failed'}
+          python make_installer.py
+          if ($LASTEXITCODE) {throw 'MSI build failed'}
+          $msi=(Get-Item '*Windows-x64.msi').FullName
+          $path="$PWD\build\final32"
+          $p=Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/a "'+$msi+'" /qn TARGETDIR="'+$path+'"')
+          if ($p.ExitCode) {throw 'Extraction failed'}
+          python verify_installer.py
+          if ($LASTEXITCODE) {throw 'File verification failed'}
+          $p=Start-Process "$path\Programs\DunHuo\蹲货助手.exe" -Wait -PassThru -ArgumentList '--self-test' -WorkingDirectory $PWD
+          if ($p.ExitCode -or !(Select-String -Path self-test.txt -SimpleMatch "PASS $v ")) {throw 'Self-test failed'}
+          New-Item -ItemType Directory artifacts
+          Copy-Item $msi artifacts/DunHuo-3.2-Windows-x64.msi
+          (Get-FileHash $msi).Hash.ToLower() + '  DunHuo-3.2-Windows-x64.msi' | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: artifacts/
+          retention-days: 7
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "蹲货助手 $GITHUB_REF_NAME · Windows x64" --notes "Windows 用户请下载下方 Assets 中的 MSI 文件。请退出托盘后升级，安装包未签名。" *.msi SHA256SUMS.txt

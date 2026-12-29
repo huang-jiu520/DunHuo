@@ -24,7 +24,7 @@ def hashes(folder):
     assert folder.is_dir()
     return {f.relative_to(folder):hashlib.sha256(f.read_bytes()).digest() for f in folder.rglob('*') if f.is_file()}
 before=hashes(base)
-after=hashes(Path('build/final31/Programs/DunHuo'))
+after=hashes(Path('build/final32/Programs/DunHuo'))
 assert len(files)==len(before) and before==after
 print('PASS',len(files),'files, shortcuts, per-user, no custom actions or registry changes')
 print('SHA256',hashlib.sha256(out.read_bytes()).hexdigest())

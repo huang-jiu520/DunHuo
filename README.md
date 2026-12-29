@@ -4,6 +4,16 @@
 
 **[下载 Windows x64 安装包](https://github.com/huang-jiu520/DunHuo/releases/latest)**　·　[使用说明](使用说明.md)　·　[开发与测试](开发说明.md)
 
+![蹲货助手的监控任务界面，商品为演示数据](images/main.png)
+
+## 3.2 新功能
+
+选中商品，点击 **历史价格** 查看不同规格与地区的最近价、最低价和最高价。可切换 7 天、30 天和全部记录。数据从升级后开始在本机积累。右上角 **检查更新** 可查询 GitHub 最新正式版，确认后自行下载安装。
+
+![历史价格曲线，使用模拟数据](images/chart.png)
+
+以上截图均为演示数据，不代表实际价格或库存。
+
 ## 第一次使用
 
 1. 在 Releases 页的 **Assets** 中下载以 **.msi** 结尾的文件。Windows 10/11 x64 需要 Edge 或 Chrome，无需安装 Python。安装包未签名，请核对来源及发布页的 SHA-256。
@@ -23,3 +33,10 @@
 - 程序不提交订单、不付款。请核对商品、优惠、数量和地址，并遵守平台规则。
 - 令牌保存在 Windows 凭据管理器。远程推送会把提醒内容交给选定服务商，可启用隐私模式。卸载保留本地数据。
 - 在 [Issues](https://github.com/huang-jiu520/DunHuo/issues) 反馈时，请附版本、平台、操作步骤和脱敏后的错误提示。请勿上传令牌、登录信息、订单截图或本地数据库。
+
+
+## 参与项目
+
+[反馈故障或提出建议](https://github.com/huang-jiu520/DunHuo/issues/new/choose) · [查看自动构建](https://github.com/huang-jiu520/DunHuo/actions/workflows/windows.yml)
+
+原创代码使用 [MIT 许可证](LICENSE)。随附运行库遵循[第三方声明](THIRD_PARTY.md)和各自许可。

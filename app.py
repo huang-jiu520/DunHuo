@@ -8,6 +8,7 @@ from ui import label,button,row,table,fill,Editor,STYLE,icon
 from settings import Settings
 from workers import Worker
 import notify,core
+import features
 from friends import Recipients
 
 def stamp():return time.strftime('%m-%d %H:%M:%S')
@@ -20,7 +21,7 @@ class Window(QMainWindow,Recipients):
     def __init__(self,root,offline=False,tray_only=False):
         super().__init__()
         self.root=root;self.offline=offline;self.closing=False
-        self.setWindowTitle('蹲货助手 3.1  ·  多平台补货监控');self.setWindowIcon(icon())
+        self.setWindowTitle('蹲货助手 '+features.VERSION+'  ·  多平台补货监控');self.setWindowIcon(icon())
         self.resize(1080,745);self.setMinimumSize(940,665)
         self.db=core.Store(root/'monitor.db')
         self.tasks=self.db.get('tasks',[]);self.cfg=self.db.get('config',{})
@@ -78,7 +79,8 @@ class Window(QMainWindow,Recipients):
         self.totalbtn=button('核对实付',self.check_total)
         self.preparebtn.setToolTip('淘宝和天猫专用。重新核对网页价格，选择目标规格，不提交订单。')
         self.totalbtn.setToolTip('仅核对最近一次辅助购买的订单确认页。')
-        row(v,self.summary,None,self.bulk,self.edit,self.onoff,self.openbtn,self.preparebtn,self.totalbtn,self.remove)
+        self.chartbtn=button('历史价格',self.chart)
+        row(v,self.summary,None,self.chartbtn,self.bulk,self.edit,self.onoff,self.openbtn,self.preparebtn,self.totalbtn,self.remove)
         self.stack=QStackedWidget();v.addWidget(self.stack,1)
         empty=QFrame();empty.setObjectName('card');ev=QVBoxLayout(empty);ev.setSpacing(12);ev.addStretch()
         for s,kind in [('开始关注第一件商品','h'),('1    粘贴分享链接，按需选择平台登录。',''),('2    淘宝可选规格，京东按商品链接监控。抖音支持试读网页可见商品。',''),('3    到「通知设置」配置手机推送，或直接使用桌面提醒。','')]:
@@ -95,6 +97,8 @@ class Window(QMainWindow,Recipients):
         row(hv,label('最近 300 条记录','h'),None,label('推送已受理后，请在手机上确认是否收到。','small'))
         self.logs=table(['时间','类型','详情'],[158,130,600],2);hv.addWidget(self.logs)
         tabs.addTab(history,'检查与推送记录')
+        self.updates=features.Updates(self)
+        tabs.setCornerWidget(self.updates.btn)
         tabs.currentChanged.connect(self.history_tab)
         self.render()
     def autostart(self,on):
@@ -142,10 +146,17 @@ class Window(QMainWindow,Recipients):
     def selected(self):
         i=self.grid.currentRow()
         return self.tasks[i] if 0<=i<len(self.tasks) else None
+    def chart(self):
+        t=self.selected()
+        if t:
+            dialog=features.Chart(self,t)
+            dialog.setAttribute(Qt.WA_DeleteOnClose)
+            dialog.show()
     def actions(self):
         self.sync_timer()
         if self.tabs is None:return
         t=self.selected()
+        self.chartbtn.setEnabled(bool(t))
         for w in [self.bulk,self.edit,self.onoff,self.openbtn,self.remove]:w.setEnabled(bool(t) and not self.busy)
         self.preparebtn.setEnabled(bool(t and core.platform(t['url'])=='tb') and not self.busy)
         self.totalbtn.setEnabled(bool(self.purchase) and not self.busy)
@@ -316,6 +327,7 @@ class Window(QMainWindow,Recipients):
         details=[];events=[];states=t.setdefault('states',{});candidate=None
         for choice,(status,value) in zip(t['choices'],result['rows']):
             key=json.dumps([result['region'],choice],ensure_ascii=False)
+            features.record(t,key,now,status,value)
             state=states.setdefault(key,{})
             kind=core.transition(state,'待核实' if t['spot'] and status=='延迟发货' else status,value,
                                  limit=t['limit'],drop=t['drop'],first=t['first'],release=t.get('release',False))
@@ -413,7 +425,7 @@ def run():
                 assert shops.read(page,'jd')['rows'][0][0]=='有货'
                 import assist
                 assert assist.total('实付款：￥199.99')==199.99
-            Path('self-test.txt').write_text('PASS 3.1 HTTPS + credential + hidden browser + shops + total '+stamp(),encoding='utf8')
+            Path('self-test.txt').write_text('PASS '+features.VERSION+' HTTPS + credential + hidden browser + shops + total '+stamp(),encoding='utf8')
             return 0
     root=Path(os.environ['LOCALAPPDATA'])/'DunHuoPersonal';root.mkdir(exist_ok=True)
     lock=QLockFile(str(root/'running.lock'));lock.setStaleLockTime(0)

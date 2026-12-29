@@ -3,10 +3,10 @@ import ctypes, os, uuid, tempfile, shutil, msilib as m
 from msilib import schema, sequence
 from pathlib import Path
 
-version='3.1.0'
+version='3.2.0'
 name='蹲货助手'
-base=Path('dist/v3.1')/name
-out=Path('蹲货助手-3.1-Windows-x64.msi')
+base=Path('dist/v3.2')/name
+out=Path('蹲货助手-3.2-Windows-x64.msi')
 upgrade='{C46C8C53-AAC3-45FE-94C6-EAECE932CD2A}'
 def guid(key):
     return '{'+str(uuid.uuid5(uuid.UUID(upgrade),key)).upper()+'}'
@@ -39,6 +39,9 @@ def database():
 def build():
     assert m.AMD64 and (base/(name+'.exe')).is_file()
     shutil.copyfile('使用说明.md',base/'使用说明.md')
+    for doc in ('LICENSE','THIRD_PARTY.md'):
+        shutil.copyfile(doc,base/doc)
+    shutil.copytree('notices',base/'notices',dirs_exist_ok=True)
     db=database()
     def add(table,*rows):m.add_data(db,table,rows)
     add('Property',('UpgradeCode',upgrade),('INSTALLLEVEL','1'),('ARPNOMODIFY','1'),('ARPPRODUCTICON','Main.ico'),
@@ -61,7 +64,7 @@ def build():
             add('Directory',(ident,parent,'DIR'+str(len(dirs))+'|'+p.name))
         return dirs[p]
     files=sorted(f.relative_to(base) for f in base.rglob('*') if f.is_file())
-    assert all((f.parts[0]=='_internal' or str(f) in (name+'.exe','使用说明.md')) and
+    assert all((f.parts[0] in ('_internal','notices') or str(f) in (name+'.exe','使用说明.md','LICENSE','THIRD_PARTY.md')) and
         f.suffix.lower() not in ('.db','.sqlite','.log','.cookie','.lock','.ini') for f in files)
     with tempfile.TemporaryDirectory(dir='build') as stage:
         items=[]
