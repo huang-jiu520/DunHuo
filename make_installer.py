@@ -3,10 +3,10 @@ import ctypes, os, uuid, tempfile, shutil, msilib as m
 from msilib import schema, sequence
 from pathlib import Path
 
-version='3.3.0'
+version='3.2.1'
 name='蹲货助手'
-base=Path('dist/v3.3')/name
-out=Path('蹲货助手-3.3-Windows-x64.msi')
+base=Path('dist/v3.2.1')/name
+out=Path('蹲货助手-3.2.1-Windows-x64.msi')
 upgrade='{C46C8C53-AAC3-45FE-94C6-EAECE932CD2A}'
 def guid(key):
     return '{'+str(uuid.uuid5(uuid.UUID(upgrade),key)).upper()+'}'
@@ -45,10 +45,14 @@ def build():
     db=database()
     def add(table,*rows):m.add_data(db,table,rows)
     add('Property',('UpgradeCode',upgrade),('INSTALLLEVEL','1'),('ARPNOMODIFY','1'),('ARPPRODUCTICON','Main.ico'),
-        ('LIMITUI','1'),('SecureCustomProperties','OLDER;NEWER'))
+        ('LIMITUI','1'),('SecureCustomProperties','OLDER;NEWER;TRIAL33;FUTURE'))
     add('Icon',('Main.ico',m.Binary('bag.ico')))
-    add('Upgrade',(upgrade,None,version,None,1,None,'OLDER'),(upgrade,version,None,None,2,None,'NEWER'))
-    add('LaunchCondition',('Installed OR VersionNT64','请使用 64 位 Windows。'),('Installed OR NOT NEWER','已安装更高版本。'))
+    # Only the two retired preview builds may migrate back to the 3.2 line.
+    add('Upgrade',(upgrade,None,version,None,1,None,'OLDER'),
+        (upgrade,version,'3.3.0',None,2,None,'NEWER'),
+        (upgrade,'3.3.0','3.3.1',None,769,None,'TRIAL33'),
+        (upgrade,'3.3.1',None,None,2,None,'FUTURE'))
+    add('LaunchCondition',('Installed OR VersionNT64','请使用 64 位 Windows。'),('Installed OR (NOT NEWER AND NOT FUTURE)','已安装更高版本。'))
     for table in ('InstallExecuteSequence','AdminExecuteSequence','AdminUISequence','InstallUISequence'):
         rows=[(a,c,1450 if a=='RemoveExistingProducts' else n) for a,c,n in getattr(sequence,table) if n>0]
         add(table,*rows)
@@ -81,8 +85,12 @@ def build():
             short=ident+('.EXE' if f.suffix=='.exe' else '.DAT')
             add('File',(ident,component,short+'|'+f.name,source.stat().st_size,None,None,512,i))
             if str(f)==name+'.exe':
+                add('Component',('DesktopLink',guid('DesktopLink'),'INSTALLDIR',260,None,'DesktopMarker'))
+                add('FeatureComponents',('Main','DesktopLink'))
+                add('Registry',('DesktopMarker',1,r'Software\DunHuo\Installer','DesktopShortcut','1','DesktopLink'))
                 for loc in ('DesktopFolder','ProgramMenuFolder'):
-                    add('Shortcut',('Link'+loc,loc,'DunHuo|'+name,component,'[#'+ident+']',None,'多平台补货监控',None,'Main.ico',0,1,'INSTALLDIR'))
+                    owner='DesktopLink' if loc=='DesktopFolder' else component
+                    add('Shortcut',('Link'+loc,loc,'DunHuo|'+name,owner,'[#'+ident+']',None,'多平台补货监控',None,'Main.ico',0,1,'INSTALLDIR'))
         db.Commit()
         cab=str(Path(stage)/'data.cab')
         m.FCICreate(cab,items)

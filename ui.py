@@ -89,10 +89,6 @@ class Editor(QDialog):
         title=label((data['shop'] or '店铺未识别')+'  /  '+data['title'],'small')
         title.setWordWrap(True);layout.addWidget(title)
         import core
-        if core.platform(data['url'])=='pdd':
-            result=dict(zip((c[0] for c in data.get('choices',[])),data.get('result',[])))
-            line='    '.join(m+' · '+result.get(m,r)[0] for m,r in zip(data['groups'][0],data['initial']))
-            layout.addWidget(label(line+'    仅按购买方式监控，具体款式请在 App 核对。','small'))
         if data.get('initial') and not data['groups']:
             status=(data.get('result') or data['initial'])[0][0]
             layout.addWidget(label('读取结果  ·  '+status+('    仅监控入口变化，具体尺码和价格请在 App 核实' if '去抢购' in status else ''),'small'))

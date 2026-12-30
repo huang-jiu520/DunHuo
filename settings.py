@@ -1,6 +1,20 @@
 from PySide6.QtWidgets import QVBoxLayout,QWidget,QLineEdit,QMessageBox,QTabWidget
 from ui import button,check,label,row
 import notify,time,re
+from pathlib import Path
+from PySide6.QtCore import QFile,QFileInfo,QStandardPaths
+import sys
+
+def ensure_shortcut(desktop,target):
+    path=desktop/'蹲货助手.lnk'
+    if not target.is_file():raise FileNotFoundError
+    if path.exists():
+        current=QFileInfo(str(path)).symLinkTarget()
+        if current and Path(current)==target:return False
+        raise FileExistsError
+    if not QFile.link(str(target),str(path)):raise OSError
+    if Path(QFileInfo(str(path)).symLinkTarget())!=target:raise OSError
+    return True
 
 class Settings(QWidget):
     def __init__(self,owner):
@@ -11,7 +25,7 @@ class Settings(QWidget):
         cfg=owner.cfg
         for k,text,default in [('popup','桌面通知',True),('sound','提示音',True),('private','远程只发任务名和状态',False),('allwx','普通商品也发微信',False),('startup','登录 Windows 后启动',False)]:
             self.options[k]=check(text,cfg.get(k,default))
-        row(v,label('本机提醒','h'),None,button('测试本机',owner.localtest))
+        row(v,label('本机提醒','h'),None,button('创建桌面快捷方式',self.shortcut),button('测试本机',owner.localtest))
         row(v,*self.options.values(),None)
         v.addSpacing(7)
         row(v,label('本人手机与邮箱','h'),None,button('＋ 共同收件人',self.manage,True))
@@ -31,6 +45,16 @@ class Settings(QWidget):
         row(v,button('获取 WxPusher 令牌',lambda:owner.open_url('https://wxpusher.zjiecode.com/docs/')),
             button('Server酱官网',lambda:owner.open_url('https://sct.ftqq.com/')),None,button('保存设置',self.persist,True))
         self.refresh()
+    def shortcut(self):
+        if not getattr(sys,'frozen',False):
+            self.hint.setText('请从打包后的蹲货助手中创建快捷方式。');return
+        try:
+            folder=QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)
+            if not folder:raise OSError
+            created=ensure_shortcut(Path(folder),Path(sys.executable))
+            self.hint.setText('已创建桌面快捷方式。' if created else '桌面已有当前程序的快捷方式。')
+        except FileExistsError:self.hint.setText('桌面已有同名文件，请核对后手动改名。未覆盖。')
+        except OSError:self.hint.setText('创建失败，请检查桌面文件夹和写入权限。')
     def manage(self):
         from friends import Manage
         dialog=Manage(self.owner)

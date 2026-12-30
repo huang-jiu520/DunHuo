@@ -22,6 +22,15 @@ class Release(unittest.TestCase):
         w.tasks[0]['active']=False
         w.sync_timer()
         self.assertFalse(w.timer.isActive())
+    def test_shortcut(self):
+        from settings import ensure_shortcut
+        import sys
+        desktop=self.w.root
+        dest=desktop/'蹲货助手.lnk'
+        self.assertTrue(ensure_shortcut(desktop,Path(sys.executable)))
+        self.assertTrue(dest.is_file())
+        self.assertFalse(ensure_shortcut(desktop,Path(sys.executable)))
+        with self.assertRaises(FileExistsError):ensure_shortcut(desktop,Path(__file__))
     def test_dialog_cleanup(self):
         for fn,cls in [(self.w.settings.manage,Manage),(lambda:self.w.editor(dict(title='商品',shop='',groups=[],choices=[[]],url='https://item.jd.com/1234567.html')),Editor)]:
             QTimer.singleShot(1,lambda:self.qt.activeModalWidget().reject())

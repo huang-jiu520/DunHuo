@@ -17,6 +17,7 @@ class Worker(QObject):
         self.root=root
         self.queue=Queue()
         self.revoked=set()
+        self.keep_session=False
         self.thread=Thread(target=self.run,daemon=True)
         self.thread.start()
         self.channels={name:Queue() for name in notify.NAMES}
@@ -43,6 +44,7 @@ class Worker(QObject):
         last_product=None
         assisted=None
         baseline=[]
+        pending={}
         browser=None
         def set_visibility(value):
             nonlocal window
@@ -61,6 +63,9 @@ class Worker(QObject):
                     wait=None if idle_since is None else max(.1,(CLOSE_DELAY if unloaded else UNLOAD_DELAY)-(time.monotonic()-idle_since))
                     job=self.queue.get(timeout=wait)
                 except Empty:
+                    if unloaded and (pending or self.keep_session):
+                        idle_since=time.monotonic()
+                        continue
                     if assisted and ctx and any(p not in baseline for p in ctx.pages):
                         idle_since=time.monotonic()
                         continue
@@ -76,6 +81,15 @@ class Worker(QObject):
                         self.visibility.emit(None)
                     continue
                 if not job:break
+                if job['op']=='resume':
+                    for tab in pending.values():
+                        try:
+                            if not tab.is_closed():tab.close()
+                        except Exception:pass
+                    pending.clear()
+                    hidden=True
+                    if ctx and set_visibility(True):idle_since=time.monotonic()
+                    continue
                 if browser is None:
                     import browser
                 idle_since=None
@@ -98,10 +112,11 @@ class Worker(QObject):
                         stack.close()
                         window=None
                         assisted=None
+                        pending.clear()
                         ctx=stack.enter_context(browser.session(self.root/'browser',minimized=hidden and job['op']!='login'))
                         page=None
                     if not page or page.is_closed():
-                        page=(next(iter(ctx.pages),None) if page is None else None) or ctx.new_page()
+                        page=(next((p for p in ctx.pages if p not in pending.values()),None) if page is None else None) or ctx.new_page()
                     if job['op']=='assist':
                         import assist
                         if assisted and any(p not in baseline and p!=page for p in ctx.pages):
@@ -135,17 +150,25 @@ class Worker(QObject):
                         self.done.emit(job,{},'')
                     else:
                         if job.get('after_login'):hidden=True
-                        if hidden:set_visibility(True)
+                        if hidden and not pending:set_visibility(True)
                         source=job.get('task',{}).get('source')
                         last_product=source or job['url']
                         result=browser.scan(page,job['url'],job.get('choices'),source)
-                        if hidden:set_visibility(True)
+                        if hidden and not pending:set_visibility(True)
                         if hidden:idle_since=time.monotonic();unloaded=False
                         self.done.emit(job,result,'')
                 except ValueError as exc:
                     if str(exc).startswith(('需要登录','需要验证')):
                         hidden=True
                         last_product=None
+                        if job['op']=='check' and job.get('platform') and page and not page.is_closed():
+                            # Keep the actual challenge and its redirect URL intact.
+                            challenge=page
+                            pending[job['platform']]=challenge
+                            try:
+                                page=ctx.new_page()
+                                challenge.bring_to_front()
+                            except Exception:page=None
                         set_visibility(False)
                     elif hidden:idle_since=time.monotonic();unloaded=False
                     self.done.emit(job,None,str(exc) if type(exc) is ValueError else '页面内容暂时无法识别')

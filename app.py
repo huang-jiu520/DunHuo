@@ -12,6 +12,10 @@ import features
 from friends import Recipients
 
 def stamp():return time.strftime('%m-%d %H:%M:%S')
+def account(url):
+    key=core.platform(url)
+    return 'dy' if key=='live' else key
+PLATFORMS={'tb':'淘宝 / 天猫','jd':'京东','dy':'抖音'}
 def money(value):return '¥'+format(value,'.2f').rstrip('0').rstrip('.') if value else '待核价'
 def inside(task,now):
     a,b=task['begin'],task['end']
@@ -25,6 +29,10 @@ class Window(QMainWindow,Recipients):
         self.resize(1080,745);self.setMinimumSize(940,665)
         self.db=core.Store(root/'monitor.db')
         self.tasks=self.db.get('tasks',[]);self.cfg=self.db.get('config',{})
+        self.archived=[t for t in self.tasks if core.platform(t['url'])=='pdd']
+        self.tasks=[t for t in self.tasks if core.platform(t['url'])!='pdd']
+        self.waiting=set()
+        self.probed=set()
         self.purchase=None
         self.jd_until=self.db.get('jd_until',0)
         self.secrets={};self.busy=False;self.paused=False;self.blocked=False
@@ -44,6 +52,7 @@ class Window(QMainWindow,Recipients):
         if not offline and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray=QSystemTrayIcon(self.windowIcon(),self);self.tray.setToolTip('蹲货助手')
             self.menu=QMenu(self);self.menu.addAction('打开蹲货助手',self.restore)
+            self.menu.addAction('登录完成，重新检查',self.resume_accounts)
             self.menu.addAction('退出监控',self.quit)
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(lambda why:self.restore() if why in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick) else None)
@@ -60,14 +69,16 @@ class Window(QMainWindow,Recipients):
         self.badge=label('准备就绪','status')
         self.login=button('打开登录窗口',self.signin)
         self.visibility=button('显示监控窗口',self.switch_browser)
-        self.visibility.setToolTip('隐藏时继续检查。空闲 15 秒后卸载商品页，3 分钟后释放浏览器。')
+        self.visibility.setToolTip('隐藏时继续检查。空闲 15 秒卸载商品页。监控期间保留登录会话，暂停后空闲 3 分钟释放浏览器。')
         self.pause=button('全部暂停',self.toggle)
-        row(layout,logo,label('蹲货助手','brand'),label('  淘宝 · 天猫 · 京东 · 拼多多 · 抖音','small'),None,self.badge,self.login,self.visibility,self.pause)
+        self.resume_login=button('登录完成，重新检查',self.resume_accounts,True)
+        self.pending_text=label('','small')
+        row(layout,logo,label('蹲货助手','brand'),label('  淘宝 · 天猫 · 京东 · 抖音','small'),None,self.badge,self.login,self.visibility,self.pause)
         tabs=self.tabs=QTabWidget();layout.addWidget(tabs,1)
         main=QWidget();tabs.addTab(main,'监控任务')
         v=QVBoxLayout(main);v.setContentsMargins(0,14,0,2);v.setSpacing(14)
         self.entry=QLineEdit();self.entry.setClearButtonEnabled(True)
-        self.entry.setPlaceholderText('粘贴淘宝、天猫、京东、拼多多、抖音商品或直播间链接')
+        self.entry.setPlaceholderText('粘贴淘宝、天猫、京东、抖音商品或直播间链接')
         self.entry.setMinimumHeight(42);self.entry.returnPressed.connect(self.add)
         self.addbtn=button('＋  读取规格',self.add,True);self.addbtn.setMinimumHeight(42)
         row(v,(self.entry,1),self.addbtn)
@@ -83,7 +94,7 @@ class Window(QMainWindow,Recipients):
         row(v,self.summary,None,self.chartbtn,self.bulk,self.edit,self.onoff,self.openbtn,self.preparebtn,self.totalbtn,self.remove)
         self.stack=QStackedWidget();v.addWidget(self.stack,1)
         empty=QFrame();empty.setObjectName('card');ev=QVBoxLayout(empty);ev.setSpacing(12);ev.addStretch()
-        for s,kind in [('开始关注第一件商品','h'),('1    粘贴分享链接，按需选择平台登录。',''),('2    淘宝可选规格，京东按商品链接监控。拼多多、抖音试读网页。',''),('3    到「通知设置」配置手机推送，或直接使用桌面提醒。','')]:
+        for s,kind in [('开始关注第一件商品','h'),('1    粘贴分享链接，按需选择平台登录。',''),('2    淘宝可选规格，京东按商品链接监控。抖音试读网页。',''),('3    到「通知设置」配置手机推送，或直接使用桌面提醒。','')]:
             row(ev,None,label(s,kind),None)
         ev.addSpacing(6)
         row(ev,None,button('试用样例链接',self.example),button('设置提醒',lambda:tabs.setCurrentIndex(1),True),None)
@@ -91,6 +102,7 @@ class Window(QMainWindow,Recipients):
         self.grid=table(['商品 / 店铺','监控规格','最近结果','网页价','上次成功','计划'],[240,205,125,100,138,112])
         self.grid.itemSelectionChanged.connect(self.actions);self.grid.cellDoubleClicked.connect(lambda *_:self.edit_task())
         self.stack.addWidget(self.grid)
+        row(v,(self.pending_text,1),self.resume_login)
         self.note.setWordWrap(True);v.addWidget(self.note)
         self.settings=Settings(self);tabs.addTab(self.settings,'通知设置')
         history=QWidget();hv=QVBoxLayout(history);hv.setContentsMargins(0,16,0,0)
@@ -138,9 +150,10 @@ class Window(QMainWindow,Recipients):
         if self.logs.rowCount()>300:self.logs.removeRow(300)
     def save(self):
         self.sync_timer()
-        self.db.put('tasks',self.tasks);self.render()
+        self.db.put('tasks',self.tasks+self.archived);self.render()
     def sync_timer(self):
         active=not (self.offline or self.closing or self.paused or self.blocked) and any(t['active'] for t in self.tasks)
+        if self.worker:self.worker.keep_session=active
         if active and not self.timer.isActive():self.timer.start(1000)
         elif not active:self.timer.stop()
     def selected(self):
@@ -158,15 +171,20 @@ class Window(QMainWindow,Recipients):
         t=self.selected()
         self.chartbtn.setEnabled(bool(t))
         for w in [self.bulk,self.edit,self.onoff,self.openbtn,self.remove]:w.setEnabled(bool(t) and not self.busy)
-        self.preparebtn.setEnabled(bool(t and core.platform(t['url'])=='tb') and not self.busy)
+        if t and account(t['url']) in self.waiting:self.bulk.setEnabled(False)
+        self.preparebtn.setEnabled(bool(t and core.platform(t['url'])=='tb') and not self.busy and not self.waiting)
+        self.resume_login.setVisible(bool(self.waiting))
+        self.resume_login.setEnabled(not self.busy)
+        self.pending_text.setVisible(bool(self.waiting))
+        self.pending_text.setText('请在专用窗口分别完成登录或验证：'+'、'.join(PLATFORMS[k] for k in sorted(self.waiting)))
         self.totalbtn.setEnabled(bool(self.purchase) and not self.busy)
         self.onoff.setText('恢复任务' if t and not t['active'] else '暂停任务')
-        self.login.setEnabled(not self.busy);self.addbtn.setEnabled(not self.busy)
+        self.login.setEnabled(not self.busy and not self.waiting);self.addbtn.setEnabled(not self.busy and not self.waiting)
         self.visibility.setEnabled(not self.busy and self.browser_hidden is not None)
         self.visibility.setText('隐藏监控窗口' if self.browser_hidden is False else '显示监控窗口')
         self.pause.setEnabled(not (self.blocked and self.busy))
         self.pause.setText('继续监控' if self.paused or self.blocked else '全部暂停')
-        self.badge.setText('正在读取' if self.busy else '等待登录 / 验证' if self.blocked else '已暂停' if self.paused else ('监控中' if any(t['active'] for t in self.tasks) else '待启动'))
+        self.badge.setText('正在读取' if self.busy else '等待登录 / 验证' if self.blocked else '已暂停' if self.paused else f'{len(self.waiting)} 个平台待登录' if self.waiting else ('监控中' if any(t['active'] for t in self.tasks) else '待启动'))
     def render(self):
         if self.tabs is None:return
         old=self.grid.currentRow()
@@ -182,6 +200,7 @@ class Window(QMainWindow,Recipients):
             if t['active'] and self.jd_until>time.time() and core.platform(t['url'])=='jd':
                 plan='冷却至 '+time.strftime('%H:%M',time.localtime(self.jd_until))
             if t.get('limit'):plan+='\n≤ '+money(t['limit'])
+            if t['active'] and account(t['url']) in self.waiting:plan='等待登录'
             fill(self.grid,i,[title,'\n'.join(names),t.get('error') or '\n'.join(x[0] for x in result) or '等待检查',
                 '\n'.join(money(x[1]) for x in result) or '—',t.get('ok','—').replace(' ','\n'),plan])
             self.grid.setRowHeight(i,max(68,min(215,24*len(names)+16)))
@@ -191,12 +210,20 @@ class Window(QMainWindow,Recipients):
     def example(self):
         self.entry.setText('https://detail.tmall.com/item.htm?id=1054667663533')
         self.note.setText('已填入玖合内存条样例。点击「读取规格」后可选择，不会下单。')
+    def resume_accounts(self):
+        if self.busy or not self.waiting:return
+        if self.worker:self.worker.queue.put({'op':'resume'})
+        for t in self.tasks:
+            if account(t['url']) in self.waiting:t['due']=0;t['resume']=True
+        self.waiting.clear()
+        self.render()
     def toggle(self):
         if self.blocked:
             self.blocked=False;self.paused=False
             if self.browser_hidden is False:self.launch(dict(op='visibility',hidden=True))
         else:self.paused=not self.paused
         if not self.paused:
+            self.probed.clear()
             for t in self.tasks:t['due']=0;t['resume']=True
         self.actions()
     def set_browser_state(self,hidden):
@@ -237,7 +264,7 @@ class Window(QMainWindow,Recipients):
         self.worker.queue.put(job)
     def signin(self):
         menu=QMenu(self)
-        urls={'淘宝 / 天猫':'https://login.taobao.com/','京东':'https://passport.jd.com/new/login.aspx','拼多多':'https://mobile.yangkeduo.com/login.html','抖音':'https://www.douyin.com/'}
+        urls={'淘宝 / 天猫':'https://login.taobao.com/','京东':'https://passport.jd.com/new/login.aspx','抖音':'https://www.douyin.com/'}
         for name in urls:menu.addAction(name)
         choice=menu.exec(self.login.mapToGlobal(self.login.rect().bottomLeft()))
         menu.deleteLater()
@@ -245,7 +272,7 @@ class Window(QMainWindow,Recipients):
         self.blocked=True
         self.launch(dict(op='login',url=urls[choice.text()]))
     def add(self):
-        if self.busy:return
+        if self.busy or self.waiting:return
         try:url=core.link(self.entry.text())
         except ValueError as e:self.note.setText(str(e));return
         if core.platform(url)=='jd' and time.time()<self.jd_until:
@@ -257,7 +284,8 @@ class Window(QMainWindow,Recipients):
             self.note.setText('京东访问受限，请等冷却结束后检查。');return
         if t:self.run_task(t)
     def run_task(self,t):
-        self.launch(dict(op='check',url=t['url'],choices=t['choices'],task=t))
+        key=account(t['url'])
+        if key not in self.waiting:self.launch(dict(op='check',url=t['url'],choices=t['choices'],task=t,platform=key))
     def prepare_order(self):
         from PySide6.QtWidgets import QInputDialog
         t=self.selected()
@@ -275,12 +303,17 @@ class Window(QMainWindow,Recipients):
     def tick(self):
         now=time.time()
         if now-self.previous>20 or now<self.previous:
+            self.probed.clear()
             for t in self.tasks:t['due']=0;t['resume']=True
         self.previous=now
         if self.busy or self.paused or self.blocked or QApplication.activeModalWidget():return
         due=[t for t in self.tasks if t['active'] and t.get('due',0)<=now and inside(t,time.strftime('%H:%M'))
+             and account(t['url']) not in self.waiting
              and (now>=self.jd_until or core.platform(t['url'])!='jd')]
-        if due:self.run_task(min(due,key=lambda t:t.get('due',0)-10*t['important']))
+        if due:
+            first=min(due,key=lambda t:(account(t['url']) in self.probed,t.get('due',0)-10*t['important']))
+            self.probed.add(account(first['url']))
+            self.run_task(first)
     def done(self,job,result,error):
         if self.closing:return
         self.busy=False;self.actions()
@@ -294,8 +327,14 @@ class Window(QMainWindow,Recipients):
                 t['due']=time.time()+max(90,t['seconds']);t['error']=error
             self.log('检查异常',(t['alias']+' · ' if t else '')+error)
             if error.startswith(('需要登录','需要验证')):
-                if not self.blocked:self.alert('检查暂停',error,'',False,True)
-                self.blocked=True
+                if t:
+                    key=account(t['url'])
+                    if key not in self.waiting:
+                        self.waiting.add(key)
+                        self.alert(PLATFORMS[key]+' · '+error.split('，')[0],'请在专用窗口完成后点击「登录完成，重新检查」。','',False,True)
+                else:
+                    if not self.blocked:self.alert('检查暂停',error,'',False,True)
+                    self.blocked=True
             self.save();return
         if job['op']=='assist':
             self.purchase=dict(task=job['task'],choice=job['choice'])
@@ -347,7 +386,7 @@ class Window(QMainWindow,Recipients):
             title='【'+events[0][0]+'】'+t['alias'][:15]+' '+events[0][1].split(' · ')[0]
             body=('恢复检查时发现  ' if resumed else '')+stamp()+'\n'+t['alias']+'\n'+'\n'.join(k+' · '+s for k,s in events)+'\n网页价仅供参考，请核对结算价。'
             self.alert(title,body,t.get('source') or t['url'],t['important'],False,t['alias'],t.get('friends',[]))
-            if candidate is not None and t.get('auto') and t['active'] and not self.paused and core.platform(t['url'])=='tb':
+            if candidate is not None and t.get('auto') and t['active'] and not self.paused and not self.waiting and core.platform(t['url'])=='tb':
                 self.launch(dict(op='assist',task=t,choice=candidate))
     def localtest(self):
         self.local('蹲货助手 · 通知测试','本机提醒测试，不会向手机发送消息。',True)
@@ -423,8 +462,6 @@ def run():
                 assert not win32gui.IsWindowVisible(monitor.hwnd)
                 import shops
                 assert shops.read(page,'jd')['rows'][0][0]=='有货'
-                page.set_content('<span>商品已售罄，推荐以下相似商品</span><button>单独购买</button>')
-                assert shops.read(page,'pdd')['rows']==[('缺货',None)]*2
                 import assist
                 assert assist.total('实付款：￥199.99')==199.99
             Path('self-test.txt').write_text('PASS '+features.VERSION+' HTTPS + credential + hidden browser + shops + total '+stamp(),encoding='utf8')
