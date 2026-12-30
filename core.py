@@ -15,6 +15,16 @@ def link(text):
             if re.fullmatch('[0-9]{5,22}',i):
                 return ('https://detail.tmall.com' if 'tmall' in u.netloc else 'https://item.taobao.com')+'/item.htm?id='+i
         host=u.netloc
+        if host in ('mobile.yangkeduo.com','mobile.pinduoduo.com') and u.path in ('/goods.html','/goods2.html'):
+            q=parse_qs(u.query,keep_blank_values=True)
+            if 'goods_id' in q:
+                ids=q['goods_id']
+                if len(ids)==1 and re.fullmatch('[0-9]{5,22}',ids[0]):
+                    return 'https://mobile.yangkeduo.com/goods.html?goods_id='+ids[0]
+            elif len(q.get('ps',[]))==1 and re.fullmatch('[a-zA-Z0-9_-]{4,80}',q['ps'][0]):
+                return 'https://'+host+u.path+'?ps='+q['ps'][0]
+        if host=='p.pinduoduo.com' and re.fullmatch(r'/[a-zA-Z0-9_-]{4,80}/?',u.path):
+            return 'https://'+host+u.path
         if host in ('u.jd.com','3.cn','v.douyin.com') and re.fullmatch(r'/[\w-]{3,80}/?',u.path):
             return 'https://'+host+u.path
         if host in ('item.jd.com','item.m.jd.com'):
@@ -30,10 +40,11 @@ def link(text):
             for key in ('id','product_id','productId'):
                 if re.fullmatch(r'[0-9]{5,24}',q.get(key,[''])[0]):
                     return 'https://'+host+u.path+'?'+key+'='+q[key][0]
-    raise ValueError('请粘贴淘宝、天猫、京东、抖音商品或直播间的网页链接')
+    raise ValueError('请粘贴淘宝、天猫、京东、拼多多、抖音商品或直播间的网页链接')
 
 def platform(url):
     host=urlsplit(url).hostname or ''
+    if host in ('mobile.yangkeduo.com','mobile.pinduoduo.com','p.pinduoduo.com'):return 'pdd'
     if host in ('u.jd.com','3.cn','item.jd.com','item.m.jd.com'):return 'jd'
     if host=='live.douyin.com':return 'live'
     if host.endswith(('.douyin.com','.jinritemai.com','.snssdk.com','.douyinmall.com')) or host=='douyinmall.com':return 'dy'
@@ -61,12 +72,18 @@ def classify(text,buy):
     return '待核实'
 
 def transition(state,status,value,limit=0,drop=False,first=False,release=False):
+    if status in ('待核实 · 拼单入口','待核实 · 单买入口'):
+        if release and state.get('pending') and not limit and not state.get('entry_sent'):
+            state['entry_sent']=True
+            return status.split(' · ')[1]+'恢复，库存待核实'
+        return ''
     if status=='待核实 · 去抢购':
         if release and state.get('pending') and not limit:
             state.update(pending=False,last=status)
             return '抢购入口恢复，库存待核实'
         return ''
     if status in ('缺货','已下架','待开售','预售','暂不可选'):
+        state.pop('entry_sent',None)
         state.update(last=status,pending=status in ('缺货','暂不可选') or release,above=False)
         return ''
     if status not in ('有货','延迟发货'): return ''

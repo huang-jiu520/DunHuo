@@ -7,7 +7,7 @@ from PySide6.QtGui import QPainter,QColor,QPen
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QComboBox,QWidget,QMessageBox
 from ui import label,button,row
 
-VERSION='3.2.0'
+VERSION='3.3.0'
 HOME='https://github.com/huang-jiu520/DunHuo'
 API='https://api.github.com/repos/huang-jiu520/DunHuo/releases/latest'
 

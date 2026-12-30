@@ -62,12 +62,12 @@ class Window(QMainWindow,Recipients):
         self.visibility=button('显示监控窗口',self.switch_browser)
         self.visibility.setToolTip('隐藏时继续检查。空闲 15 秒后卸载商品页，3 分钟后释放浏览器。')
         self.pause=button('全部暂停',self.toggle)
-        row(layout,logo,label('蹲货助手','brand'),label('  淘宝 · 天猫 · 京东 · 抖音','small'),None,self.badge,self.login,self.visibility,self.pause)
+        row(layout,logo,label('蹲货助手','brand'),label('  淘宝 · 天猫 · 京东 · 拼多多 · 抖音','small'),None,self.badge,self.login,self.visibility,self.pause)
         tabs=self.tabs=QTabWidget();layout.addWidget(tabs,1)
         main=QWidget();tabs.addTab(main,'监控任务')
         v=QVBoxLayout(main);v.setContentsMargins(0,14,0,2);v.setSpacing(14)
         self.entry=QLineEdit();self.entry.setClearButtonEnabled(True)
-        self.entry.setPlaceholderText('粘贴淘宝、天猫、京东、抖音商品或直播间链接')
+        self.entry.setPlaceholderText('粘贴淘宝、天猫、京东、拼多多、抖音商品或直播间链接')
         self.entry.setMinimumHeight(42);self.entry.returnPressed.connect(self.add)
         self.addbtn=button('＋  读取规格',self.add,True);self.addbtn.setMinimumHeight(42)
         row(v,(self.entry,1),self.addbtn)
@@ -83,7 +83,7 @@ class Window(QMainWindow,Recipients):
         row(v,self.summary,None,self.chartbtn,self.bulk,self.edit,self.onoff,self.openbtn,self.preparebtn,self.totalbtn,self.remove)
         self.stack=QStackedWidget();v.addWidget(self.stack,1)
         empty=QFrame();empty.setObjectName('card');ev=QVBoxLayout(empty);ev.setSpacing(12);ev.addStretch()
-        for s,kind in [('开始关注第一件商品','h'),('1    粘贴分享链接，按需选择平台登录。',''),('2    淘宝可选规格，京东按商品链接监控。抖音支持试读网页可见商品。',''),('3    到「通知设置」配置手机推送，或直接使用桌面提醒。','')]:
+        for s,kind in [('开始关注第一件商品','h'),('1    粘贴分享链接，按需选择平台登录。',''),('2    淘宝可选规格，京东按商品链接监控。拼多多、抖音试读网页。',''),('3    到「通知设置」配置手机推送，或直接使用桌面提醒。','')]:
             row(ev,None,label(s,kind),None)
         ev.addSpacing(6)
         row(ev,None,button('试用样例链接',self.example),button('设置提醒',lambda:tabs.setCurrentIndex(1),True),None)
@@ -237,7 +237,7 @@ class Window(QMainWindow,Recipients):
         self.worker.queue.put(job)
     def signin(self):
         menu=QMenu(self)
-        urls={'淘宝 / 天猫':'https://login.taobao.com/','京东':'https://passport.jd.com/new/login.aspx','抖音':'https://www.douyin.com/'}
+        urls={'淘宝 / 天猫':'https://login.taobao.com/','京东':'https://passport.jd.com/new/login.aspx','拼多多':'https://mobile.yangkeduo.com/login.html','抖音':'https://www.douyin.com/'}
         for name in urls:menu.addAction(name)
         choice=menu.exec(self.login.mapToGlobal(self.login.rect().bottomLeft()))
         menu.deleteLater()
@@ -423,6 +423,8 @@ def run():
                 assert not win32gui.IsWindowVisible(monitor.hwnd)
                 import shops
                 assert shops.read(page,'jd')['rows'][0][0]=='有货'
+                page.set_content('<span>商品已售罄，推荐以下相似商品</span><button>单独购买</button>')
+                assert shops.read(page,'pdd')['rows']==[('缺货',None)]*2
                 import assist
                 assert assist.total('实付款：￥199.99')==199.99
             Path('self-test.txt').write_text('PASS '+features.VERSION+' HTTPS + credential + hidden browser + shops + total '+stamp(),encoding='utf8')

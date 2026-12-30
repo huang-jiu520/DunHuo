@@ -3,10 +3,10 @@ import ctypes, os, uuid, tempfile, shutil, msilib as m
 from msilib import schema, sequence
 from pathlib import Path
 
-version='3.2.0'
+version='3.3.0'
 name='蹲货助手'
-base=Path('dist/v3.2')/name
-out=Path('蹲货助手-3.2-Windows-x64.msi')
+base=Path('dist/v3.3')/name
+out=Path('蹲货助手-3.3-Windows-x64.msi')
 upgrade='{C46C8C53-AAC3-45FE-94C6-EAECE932CD2A}'
 def guid(key):
     return '{'+str(uuid.uuid5(uuid.UUID(upgrade),key)).upper()+'}'

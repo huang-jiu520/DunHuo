@@ -27,12 +27,12 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {throw 'Wrong release tag'}
           python -m unittest -v
           if ($LASTEXITCODE) {throw 'Tests failed'}
-          python -m PyInstaller --noconfirm --distpath dist/v3.2 蹲货助手.spec
+          python -m PyInstaller --noconfirm --distpath dist/v3.3 蹲货助手.spec
           if ($LASTEXITCODE) {throw 'Build failed'}
           python make_installer.py
           if ($LASTEXITCODE) {throw 'MSI build failed'}
           $msi=(Get-Item '*Windows-x64.msi').FullName
-          $path="$PWD\build\final32"
+          $path="$PWD\build\final33"
           $p=Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/a "'+$msi+'" /qn TARGETDIR="'+$path+'"')
           if ($p.ExitCode) {throw 'Extraction failed'}
           python verify_installer.py
@@ -40,8 +40,8 @@ jobs:
           $p=Start-Process "$path\Programs\DunHuo\蹲货助手.exe" -Wait -PassThru -ArgumentList '--self-test' -WorkingDirectory $PWD
           if ($p.ExitCode -or !(Select-String -Path self-test.txt -SimpleMatch "PASS $v ")) {throw 'Self-test failed'}
           New-Item -ItemType Directory artifacts
-          Copy-Item $msi artifacts/DunHuo-3.2-Windows-x64.msi
-          (Get-FileHash $msi).Hash.ToLower() + '  DunHuo-3.2-Windows-x64.msi' | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+          Copy-Item $msi artifacts/DunHuo-3.3-Windows-x64.msi
+          (Get-FileHash $msi).Hash.ToLower() + '  DunHuo-3.3-Windows-x64.msi' | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
@@ -62,4 +62,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "蹲货助手 $GITHUB_REF_NAME · Windows x64" --notes "Windows 用户请下载下方 Assets 中的 MSI 文件。请退出托盘后升级，安装包未签名。" *.msi SHA256SUMS.txt
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == "v3.3.0" ]]; then
+            flags=(--prerelease --latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" --title "蹲货助手 $GITHUB_REF_NAME · Windows x64" --notes "新增拼多多试用支持。可分别监控拼单、单买，入口恢复不等于确认有货。具体尺码及优惠请在 App 核对。请下载 Assets 中的 MSI，退出托盘后升级。安装包未签名。" *.msi SHA256SUMS.txt

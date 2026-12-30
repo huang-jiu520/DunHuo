@@ -43,6 +43,9 @@ PANEL=r"""kind=>{
 }"""
 
 def read(page,kind,choices=None):
+    if kind=='pdd':
+        import pdd
+        return pdd.read(page,choices)
     raw=page.evaluate(PANEL,kind)
     if raw.get('auth'):raise ValueError(raw['auth']+'，请在监控窗口完成后继续')
     cards=raw['rows']
@@ -79,6 +82,14 @@ def scan_shop(page,url,choices,source=None):
         page.wait_for_timeout(600)
         try:
             kind=platform(page.url)
+            if kind=='pdd':
+                path=urlsplit(page.url).path
+                if path=='/login.html':raise ValueError('需要登录，请在拼多多窗口登录后重新读取或继续监控')
+                if 'verify' in path or 'captcha' in path:raise ValueError('需要验证，请在拼多多窗口完成后继续')
+                if path not in ('/goods.html','/goods2.html'):
+                    issue='拼多多未返回商品页，请重新分享商品链接'
+                    prior=None
+                    continue
             if urlsplit(page.url).hostname=='pc-frequent-pro.pf.jd.com' or '频控页' in page.title():
                 raise ValueError('京东限制访问频率，京东任务暂停 15 分钟')
             if urlsplit(page.url).hostname=='www.jd.com' and urlsplit(page.url).path in ('','/'):
@@ -90,6 +101,15 @@ def scan_shop(page,url,choices,source=None):
             if kind=='tb':continue
             info=read(page,kind,choices)
             actual=link(page.url)
+            if kind=='pdd':
+                if '?goods_id=' not in actual:
+                    prior=None
+                    issue='拼多多未显示商品编号，请登录后重试或复制商品详情页地址'
+                    continue
+                if '?goods_id=' in url and actual!=url:raise ValueError('商品链接发生变化，请重新核对后添加')
+                if not info['title'] or info['title'] in ('拼多多','商品详情'):
+                    info['title']='拼多多商品 '+actual.split('=')[-1]
+                entry=actual
             if choices is not None and actual!=url:
                 raise ValueError('商品链接发生变化，请重新核对后添加')
             if choices is None and platform(url)!=kind and urlsplit(url).hostname!='v.douyin.com':
